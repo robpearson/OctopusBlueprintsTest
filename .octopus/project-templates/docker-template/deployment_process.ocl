@@ -1,0 +1,195 @@
+step "approval" {
+    name = "Approval"
+
+    action {
+        action_type = "Octopus.Manual"
+        environments_variable = "#{Template.ApprovalEnvironments}"
+        notes = "Only runs in the environments chosen for the Approval environments parameter."
+        properties = {
+            Octopus.Action.Manual.BlockConcurrentDeployments = "False"
+            Octopus.Action.Manual.Instructions = "Approve deploying #{Octopus.Project.Name} #{Octopus.Release.Number} to #{Octopus.Environment.Name}."
+            Octopus.Action.Manual.ResponsibleTeamIds = "#{Template.ApprovalTeam}"
+        }
+    }
+}
+
+step "deploy-database-changes" {
+    name = "Deploy Database Changes"
+
+    action {
+        action_type = "Octopus.Script"
+        notes = "Demo only. Simulates a Flyway-style PostgreSQL migration using the template's database parameters. It makes no database connection."
+        properties = {
+            Octopus.Action.RunOnServer = "true"
+            Octopus.Action.Script.ScriptBody = <<-EOT
+                # Demo only: simulates a Flyway-style PostgreSQL migration. No database connection is made.
+                SERVER="#{Template.Database.Server}"
+                PORT="#{App.Database.Port}"
+                DB="#{Template.Database.Name}"
+                DB_USER="#{Template.Database.User}"
+                SSL="#{Template.Database.SslMode}"
+                ENVIRONMENT="#{Octopus.Environment.Name}"
+                RELEASE="#{Octopus.Release.Number}"
+                
+                pause() { sleep "$1"; }
+                
+                echo "#{Octopus.Project.Name} database deployment"
+                echo "  Environment : $ENVIRONMENT"
+                echo "  Release     : $RELEASE"
+                echo "  Server      : $SERVER:$PORT"
+                echo "  Database    : $DB"
+                echo "  Login       : $DB_USER"
+                echo "  SSL mode    : $SSL"
+                echo "  Connection  : Host=$SERVER;Port=$PORT;Database=$DB;Username=$DB_USER;Password=********;SSL Mode=$SSL"
+                echo ""
+                
+                echo "Connecting to PostgreSQL ..."
+                pause 1
+                echo "  Connected: PostgreSQL 17.4 on x86_64-pc-linux-gnu (Amazon RDS)"
+                echo "  Session established as $DB_USER (TLS 1.3)"
+                echo ""
+                
+                echo "Checking schema history table flyway_schema_history ..."
+                pause 1
+                CURRENT="2.4.0"
+                echo "  Current schema version: $CURRENT"
+                echo ""
+                
+                MIGRATIONS=(
+                  "V2.4.1__add_index_transactions_pair_created_at.sql|Create index ix_transactions_pair_created_at"
+                  "V2.5.0__create_settlement_instructions_table.sql|Create table settlement_instructions"
+                  "V2.5.1__add_trade_reference_to_transactions.sql|Add column transactions.trade_reference"
+                  "R__refresh_vw_daily_trade_summary.sql|Replace view vw_daily_trade_summary"
+                )
+                
+                echo "Found ${#MIGRATIONS[@]} pending migration(s):"
+                for m in "${MIGRATIONS[@]}"; do echo "  - ${m%%|*}"; done
+                echo ""
+                
+                echo "Acquiring migration lock ..."
+                pause 1
+                echo "  Lock acquired"
+                echo ""
+                
+                START=$(date +%s)
+                for m in "${MIGRATIONS[@]}"; do
+                  FILE="${m%%|*}"
+                  DESC="${m#*|}"
+                  MS=$(( (RANDOM % 900) + 150 ))
+                  echo "Migrating: $FILE"
+                  echo "  $DESC"
+                  sleep "0.$(( RANDOM % 8 + 2 ))"
+                  echo "  Success (${MS} ms)"
+                done
+                NEW_VERSION="2.5.1"
+                echo ""
+                
+                echo "Releasing migration lock ..."
+                echo "Validating schema ..."
+                pause 1
+                echo "  4 migrations applied, 0 failed, schema checksum valid"
+                echo ""
+                
+                set_octopusvariable "SchemaVersion" "$NEW_VERSION"
+                write_highlight "$DB on $ENVIRONMENT: schema migrated $CURRENT -> $NEW_VERSION ($(( $(date +%s) - START ))s)"
+                
+                EOT
+            Octopus.Action.Script.ScriptSource = "Inline"
+            Octopus.Action.Script.Syntax = "Bash"
+        }
+        worker_pool_variable = "#{Template.WorkerPool}"
+    }
+}
+
+step "remove-previous-container" {
+    name = "Remove previous container"
+    properties = {
+        Octopus.Action.TargetRoles = "#{Template.Docker.TargetTags}"
+    }
+
+    action {
+        action_type = "Octopus.Script"
+        notes = "Removes the environment's existing container so the new version can reuse its name and port."
+        properties = {
+            Octopus.Action.RunOnServer = "false"
+            Octopus.Action.Script.ScriptBody = <<-EOT
+                NAME="#{App.ContainerName}"
+                if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
+                  echo "Removing existing container $NAME ($(docker inspect -f '{{.Config.Image}}' "$NAME"))"
+                  docker rm -f "$NAME"
+                else
+                  echo "No existing container named $NAME"
+                fi
+                
+                EOT
+            Octopus.Action.Script.ScriptSource = "Inline"
+            Octopus.Action.Script.Syntax = "Bash"
+        }
+    }
+}
+
+step "run-container" {
+    name = "Run container"
+    properties = {
+        Octopus.Action.TargetRoles = "#{Template.Docker.TargetTags}"
+    }
+
+    action {
+        action_type = "Octopus.DockerRun"
+        properties = {
+            Octopus.Action.Docker.Args = "--name #{App.ContainerName}"
+            Octopus.Action.Docker.EnvVariable = "{\"APP_VERSION\": \"#{Octopus.Release.Number}\", \"APP_ENVIRONMENT\": \"#{Octopus.Environment.Name}\"}"
+            Octopus.Action.Docker.PortAutoMap = "False"
+            Octopus.Action.Docker.PortMapping = "{\"3000\": \"#{Template.Docker.HostPort}\"}"
+            Octopus.Action.Docker.RestartPolicy = "unless-stopped"
+            Octopus.Action.Package.DownloadOnTentacle = "True"
+            Octopus.Action.RunOnServer = "false"
+        }
+
+        packages {
+            acquisition_location = "ExecutionTarget"
+            package_id = ""
+            properties = {
+                PackageParameterName = "Template.ContainerImage"
+                SelectionMode = "deferred"
+            }
+        }
+    }
+}
+
+step "smoke-test" {
+    name = "Smoke test"
+    properties = {
+        Octopus.Action.TargetRoles = "#{Template.Docker.TargetTags}"
+    }
+
+    action {
+        action_type = "Octopus.Script"
+        notes = "Calls /health on the new container and fails the deployment if it doesn't respond."
+        properties = {
+            Octopus.Action.RunOnServer = "false"
+            Octopus.Action.Script.ScriptBody = <<-EOT
+                PORT="#{Template.Docker.HostPort}"
+                NAME="#{App.ContainerName}"
+                URL="http://localhost:$PORT/health"
+                
+                for i in $(seq 1 15); do
+                  if OUT=$(curl -fsS "$URL" 2>/dev/null); then
+                    echo "$OUT"
+                    write_highlight "#{Octopus.Machine.Name}: #{Octopus.Project.Name} #{Octopus.Release.Number} healthy on port $PORT"
+                    exit 0
+                  fi
+                  echo "Waiting for $URL (attempt $i of 15) ..."
+                  sleep 2
+                done
+                
+                echo "Recent container logs:"
+                docker logs --tail 50 "$NAME" || true
+                fail_step "#{Octopus.Project.Name} did not become healthy at $URL"
+                
+                EOT
+            Octopus.Action.Script.ScriptSource = "Inline"
+            Octopus.Action.Script.Syntax = "Bash"
+        }
+    }
+}
