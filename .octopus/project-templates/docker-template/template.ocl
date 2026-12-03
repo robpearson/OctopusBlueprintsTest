@@ -1,0 +1,10 @@
+name = "Docker template"
+description = "Illustration only. Extracted from the FinTech Trading Tx Service project: database changes, then a container replaced on Docker hosts with a smoke test, plus a Production approval."
+lifecycle = "default"
+
+icon {
+    color = "#1A77CA"
+    id = "rocket"
+}
+
+managed_template_resources = ["ChannelsAndLifecycles"]
