@@ -1,0 +1,17 @@
+variable "App.ContainerName" {
+    value "#{Template.ServiceName}-#{Octopus.Environment.Name | ToLower}" {
+        description = "Container name on the Docker host. One per environment, so environments can share a server."
+    }
+}
+
+variable "App.Database.Port" {
+    value "5432" {
+        description = "PostgreSQL port"
+    }
+}
+
+variable "App.Database.ConnectionString" {
+    value "Host=#{Template.Database.Server};Port=#{App.Database.Port};Database=#{Template.Database.Name};Username=#{Template.Database.User};Password=#{Template.Database.Password};SSL Mode=#{Template.Database.SslMode}" {
+        description = "Built from the database parameters for the current environment"
+    }
+}
