@@ -5,3 +5,96 @@ parameter "Template.ServiceName" {
     help_text = "Short, lowercase name of the service, e.g. `trading-tx-service`. Used to name the container in each environment."
     label = "Service name"
 }
+
+parameter "Template.ContainerImage" {
+    display_settings = {
+        Octopus.ControlType = "Package"
+    }
+    help_text = "The container image to run, e.g. `robpearson/docker-trading-tx-service` from the GitHub Container Registry feed."
+    label = "Container image"
+}
+
+parameter "Template.Docker.TargetTags" {
+    display_settings = {
+        Octopus.ControlType = "TargetTags"
+    }
+    help_text = "Target tags of the Linux servers running Docker."
+    label = "Docker host target tags"
+}
+
+parameter "Template.Docker.HostPort" {
+    display_settings = {
+        Octopus.ControlType = "SingleLineText"
+    }
+    help_text = "Host port the container's port 3000 is published on. Scope a value per environment when environments share a Docker host."
+    label = "Host port"
+}
+
+parameter "Template.WorkerPool" {
+    display_settings = {
+        Octopus.ControlType = "WorkerPool"
+    }
+    help_text = "Worker pool that runs the database changes step."
+    label = "Worker pool"
+}
+
+parameter "Template.ApprovalEnvironments" {
+    display_settings = {
+        Octopus.ControlType = "Environments"
+    }
+    help_text = "Deployments to these environments pause for a manual approval, e.g. Production."
+    label = "Environments that need approval"
+}
+
+parameter "Template.ApprovalTeam" {
+    display_settings = {
+        Octopus.ControlType = "Teams"
+    }
+    help_text = "Team that approves deployments to the approval environments."
+    label = "Approval team"
+}
+
+parameter "Template.Database.Server" {
+    display_settings = {
+        Octopus.ControlType = "SingleLineText"
+    }
+    help_text = "PostgreSQL server host name. Scope a value per environment."
+    label = "Database server"
+}
+
+parameter "Template.Database.Name" {
+    display_settings = {
+        Octopus.ControlType = "SingleLineText"
+    }
+    help_text = "Database name. Scope a value per environment."
+    label = "Database name"
+}
+
+parameter "Template.Database.User" {
+    display_settings = {
+        Octopus.ControlType = "SingleLineText"
+    }
+    help_text = "Application login used by the service and migrations."
+    label = "Database user"
+}
+
+parameter "Template.Database.Password" {
+    display_settings = {
+        Octopus.ControlType = "Sensitive"
+    }
+    help_text = "Password for the database user."
+    label = "Database password"
+}
+
+parameter "Template.Database.SslMode" {
+    display_settings = {
+        Octopus.ControlType = "Select"
+        Octopus.SelectOptions = <<-EOT
+            Prefer|Prefer
+            Require|Require
+            VerifyFull|VerifyFull
+            EOT
+    }
+    help_text = "Npgsql SSL mode, e.g. Prefer, Require or VerifyFull."
+    label = "Database SSL mode"
+}
