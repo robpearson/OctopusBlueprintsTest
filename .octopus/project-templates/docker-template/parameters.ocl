@@ -1,0 +1,7 @@
+parameter "Template.ServiceName" {
+    display_settings = {
+        Octopus.ControlType = "SingleLineText"
+    }
+    help_text = "Short, lowercase name of the service, e.g. `trading-tx-service`. Used to name the container in each environment."
+    label = "Service name"
+}
